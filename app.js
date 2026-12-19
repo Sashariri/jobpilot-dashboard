@@ -115,13 +115,19 @@
     if (key === yest) return 'Yesterday';
     return fDay.format(new Date(key + 'T12:00:00+05:30'));
   }
-  function nextRun(now = new Date()) {         // cron "37 0-17 * * *" (UTC) = 06:07 ... 23:07 IST
-    const d = new Date(now);
-    d.setUTCSeconds(0, 0);
-    if (d.getUTCMinutes() >= 37) d.setUTCHours(d.getUTCHours() + 1);
-    d.setUTCMinutes(37);
-    if (d.getUTCHours() > 17) { d.setUTCDate(d.getUTCDate() + 1); d.setUTCHours(0); }
-    return d;
+  // Each cloud run is started by an hourly timer in your Google account, 6 am to midnight IST
+  // (GitHub's own schedule is only a backup: it runs hours late on new accounts).
+  const isAutoRun = (r) => r.event === 'schedule' || /^Hourly check/.test(r.display_title || '');
+  function nextRun(now = new Date()) {         // "~22:15 IST", "within the hour" or "about 6 am"
+    const istHour = (ms) => new Date(ms + 5.5 * 3600000).getUTCHours();
+    if (istHour(now.getTime()) < 6) return 'about 6 am';
+    const last = (S.runs || []).find(isAutoRun);
+    if (last) {
+      const t = toDate(last.created_at).getTime() + 3600000;
+      if (istHour(t) < 6) return 'about 6 am';
+      if (t > now.getTime() && t - now.getTime() <= 3600000) return `~${time(new Date(t).toISOString())} IST`;
+    }
+    return 'within the hour';
   }
   function nextWindow(now = new Date()) {      // 09:30-17:30 IST, Mon-Fri
     const ist = (x) => new Date(x.getTime() + 5.5 * 3600000);
@@ -223,7 +229,7 @@
       S.error = e;
       if (e.status === 401) { S.connectError = 'GitHub did not accept that key (it may have expired). Make a new one and connect again.'; S.cfg = null; clearCfg(); }
       else if (e.status === 404) S.error = new ApiError(404, S.data ? e.message
-        : 'No dashboard data yet. It appears after the next cloud run (every hour, 06:07–23:07 IST). If it stays empty, check that your key can read the jobpilot repository.');
+        : 'No dashboard data yet. It appears after the next cloud run (every hour, 6 am to midnight IST). If it stays empty, check that your key can read the jobpilot repository.');
       else if (e instanceof SyntaxError) S.error = new ApiError(0, 'The dashboard data could not be read. It is rebuilt on the next cloud run.');
     } finally {
       S.loading = false;
@@ -510,7 +516,7 @@
       h('div', { class: 'side-foot' },
         h('div', null, h('span', { class: `chip ${live ? 'live' : 'test'}` }, h('span', { class: 'dot', style: `background:${live ? 'var(--bad)' : 'var(--good)'}` }), live ? 'LIVE sending' : 'Test mode (DRY RUN)')),
         h('div', { text: `Data from ${when(d.generated_at)} IST` }),
-        h('div', { text: `Next cloud check ~${time(nextRun().toISOString())} IST` })));
+        h('div', { text: `Next cloud check ${nextRun()}` })));
     const title = PAGES.find((p) => p[0] === r.page)[1];
     const top = h('header', { class: 'top' },
       h('h1', { text: title }),
@@ -1010,7 +1016,7 @@
             h('thead', null, h('tr', null, ['', 'Started (IST)', 'Why', 'Took', ''].map((t) => h('th', { text: t })))),
             h('tbody', null, S.runs.slice(0, 25).map((r) => {
               const st = r.status !== 'completed' ? ['Running', 'blue'] : r.conclusion === 'success' ? ['OK', 'good'] : r.conclusion === 'cancelled' ? ['Replaced', ''] : r.conclusion === 'skipped' ? ['Skipped', ''] : ['Failed', 'bad'];
-              const why = { schedule: 'Hourly check', workflow_dispatch: 'Started by you', issue_comment: 'Your command' }[r.event] || r.event;
+              const why = isAutoRun(r) ? 'Hourly check' : { workflow_dispatch: 'Started by you', issue_comment: 'Your command' }[r.event] || r.event;
               const took = r.status === 'completed' ? Math.max(1, Math.round((toDate(r.updated_at) - toDate(r.run_started_at || r.created_at)) / 1000)) : null;
               return h('tr', null, h('td', null, pill(...st)), h('td', { class: 'nowrap', text: when(r.run_started_at || r.created_at) }), h('td', { text: why }),
                 h('td', { class: 'nowrap num', text: took === null ? '…' : took < 90 ? `${took} s` : `${Math.round(took / 60)} min` }), h('td', null, extLink(r.html_url, 'Log')));
@@ -1018,7 +1024,7 @@
     const s = d.settings;
     return h('div', null,
       h('div', { class: 'tiles four' },
-        tile('Data updated', ago(d.generated_at), `${when(d.generated_at)} IST`), tile('Next hourly check', `${time(nextRun().toISOString())}`, 'IST · every hour, 06:07–23:07'),
+        tile('Data updated', ago(d.generated_at), `${when(d.generated_at)} IST`), tile('Next hourly check', nextRun().replace(/ IST$/, ''), 'IST · every hour, 6 am to midnight'),
         tile('Sending mode', s.live ? 'LIVE' : 'Test mode', s.live ? 'emails go to the real people' : 'DRY RUN: copies come to you'), tile('Send window', s.send_window.split(' IST')[0], `IST${s.send_window.split(' IST')[1] || ''}`)),
       h('div', { class: 'grid cols-3', style: 'margin-top:16px' },
         h('div', { class: 'span-2' }, card('Cloud runs', 'Live from GitHub Actions', runsBody, S.cfg ? h('button', { class: 'btn sm primary', onclick: async () => { if (await confirmBox({ title: 'Run JobPilot now?', text: 'It fetches jobs and news, prepares drafts and sends only what you approved. About 2 minutes.', ok: 'Run now' })) runNow(); } }, icon('play'), 'Run now') : null)),
