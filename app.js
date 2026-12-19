@@ -84,6 +84,13 @@
     const u = safeUrl(url);
     return u ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer', class: cls || null }, label) : null;
   };
+  // A link written out so you can see where it goes: "linkedin.com/jobs/view/4500982234".
+  const prettyUrl = (url) => {
+    const u = safeUrl(url);
+    if (!u) return '';
+    const t = u.replace(/^https:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/$/, '');
+    return t.length > 64 ? `${t.slice(0, 61)}…` : t;
+  };
   const plural = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : (many || one + 's')}`;
   const fmtN = (n) => (n === null || n === undefined ? '–' : Number(n).toLocaleString('en-IN'));
 
@@ -471,6 +478,16 @@
       case 'connection.status': return { ico: 'users', cls: '', cat: 'people', t: `Connection ${e.entity_id} → ${d.to || d.status || ''}`, s: '', link: '#/people' };
       case 'config.sending_live': return { ico: 'zap', cls: d.live ? 'bad' : 'good', cat: 'settings', t: d.live ? 'Live sending turned ON' : 'Back to test mode (DRY RUN)', s: d.via === 'github_issue' ? 'From your phone / dashboard' : '' };
       case 'settings.key_saved': return { ico: 'key', cls: '', cat: 'settings', t: `Key saved: ${d.name || ''}`, s: '' };
+      case 'system.cleanup': return { ico: 'ban', cls: '', cat: 'settings', t: `Removed test data: ${(d.jobs || []).join(', ') || 'sample rows'}`,
+        s: `${d.why || ''} · ${plural(d.drafts || 0, 'draft')}, ${plural(d.cvs || 0, 'CV')}, ${plural(d.contacts || 0, 'contact')}, ${plural(d.log_lines || 0, 'log line')}` };
+      case 'system.rescored': {
+        const back = d.now_shown || [], gone = d.now_hidden || [];
+        return { ico: 'refresh', cls: back.length ? 'good' : '', cat: 'jobs', link: '#/jobs',
+          t: `Re-checked ${plural(d.jobs || 0, 'saved job')} with updated rules${back.length ? `: ${back.length} back in your list` : ''}`,
+          s: [back.length ? `Back: ${back.slice(0, 4).join(', ')}${back.length > 4 ? ` +${back.length - 4} more` : ''}` : '',
+              gone.length ? `Now hidden: ${gone.slice(0, 3).join(', ')}${gone.length > 3 ? ` +${gone.length - 3} more` : ''}` : '',
+              d.rules ? `Rules: ${d.rules}` : ''].filter(Boolean).join(' · ') };
+      }
       case 'dnc.added': return { ico: 'ban', cls: '', cat: 'people', t: 'Added to do-not-contact', s: '' };
       case 'campus.added': return { ico: 'briefcase', cls: '', cat: 'jobs', t: 'Campus application added', s: '' };
       default: return { ico: 'info', cls: '', cat: 'other', t: `${e.entity} ${e.type.replace(/_/g, ' ')}`, s: '' };
@@ -786,9 +803,31 @@
     }
     return [...groups.values()];
   }
-  const JOB_SEGS = [['open', 'Open'], ['applied', 'Applied'], ['interview', 'Interviews & offers'], ['closed', 'Not for me / closed'], ['all', 'All']];
+  const JOB_SEGS = [['open', 'Open'], ['applied', 'Applied'], ['interview', 'Interviews & offers'], ['hidden', 'Hidden by JobPilot'],
+    ['closed', 'Not for me / closed'], ['all', 'All']];
   const jobSeg = (j) => (['APPLIED'].includes(j.status) ? 'applied' : ['INTERVIEW', 'OFFER'].includes(j.status) ? 'interview'
-    : (j.hidden || ['SKIPPED', 'CLOSED', 'REJECTED'].includes(j.status)) ? 'closed' : 'open');
+    : ['SKIPPED', 'CLOSED', 'REJECTED'].includes(j.status) ? 'closed' : j.hidden && j.status !== 'SHORTLISTED' ? 'hidden' : 'open');
+  // Where JobPilot found a job, in words. LinkedIn is only ever found through Google: JobPilot never opens it (R4).
+  const isLinkedIn = (j) => /^linkedin/.test(j.source || '') || /(^|\.)linkedin\.com\//i.test(prettyUrl(j.url));
+  function foundOn(j) {
+    const site = SOURCE[j.source] || j.source || 'the web';
+    if (j.source === 'linkedin_jobs') return 'LinkedIn (a job post found through Google)';
+    if (j.source === 'linkedin_post') return `LinkedIn (a hiring post${j.poster ? ` by ${j.poster}` : ''}, found through Google)`;
+    if (['lever', 'greenhouse', 'smartrecruiters', 'ashby', 'workday'].includes(j.source)) return `${j.company}'s careers page (${site})`;
+    return site;
+  }
+  function jdBlock(j) {
+    const text = (j.jd || '').trim();
+    const preview = isLinkedIn(j) && text.length < 400;
+    const head = h('div', { class: 'section-title', style: 'margin:4px 0 8px' }, h('h2', { text: preview ? 'Preview' : 'Job description' }),
+      h('span', { class: 'sub', text: preview ? 'What Google shows for this post' : j.jd_cut ? 'Shortened here: the full text is on the job post' : `As posted on ${SOURCE[j.source] || 'the job post'}` }));
+    if (!text) return h('div', null, head, h('p', { class: 'muted', style: 'margin:0', text: 'No description was saved for this job. Open the job post to read it.' }));
+    const box = h('div', { class: 'jd', text });
+    return h('div', null, head, box,
+      text.length > 1200 ? h('button', { class: 'btn sm ghost', style: 'margin-top:8px', text: 'Show all', onclick: (ev) => {
+        box.classList.toggle('open'); ev.currentTarget.textContent = box.classList.contains('open') ? 'Show less' : 'Show all'; } }) : null,
+      preview ? h('p', { class: 'help', style: 'margin:8px 0 0', text: 'JobPilot never opens LinkedIn itself, so it only has this preview. The full description is on LinkedIn: use "Open on LinkedIn" above.' }) : null);
+  }
   function jobs() {
     const f = S.f, d = S.data;
     const fams = [...new Set(d.jobs.map((j) => j.family).filter(Boolean))].sort();
@@ -825,17 +864,23 @@
   }
   function jobCard({ job: j, also }) {
     const draft = j.drafts.map(D).filter(Boolean).sort((a, b) => b.id - a.id)[0];
-    return h('button', { class: 'job', type: 'button', onclick: () => { location.hash = `#/jobs/${j.id}`; } },
+    const src = safeUrl(j.url);
+    // The whole card opens the details (the title link stretches over it); the link at the bottom opens the post.
+    return h('article', { class: 'job' },
       h('div', { class: 'job-top' }, h('span', { class: `prio ${j.priority}`, text: j.priority || '–' }), statusPill(j.status),
         j.remote ? h('span', { class: 'pill blue' }, icon('globe'), 'Remote') : null, h('span', { class: 'score', text: `${j.score}` })),
-      h('h3', { text: j.title }),
+      h('h3', null, h('a', { class: 'job-open', href: `#/jobs/${j.id}`, text: j.title })),
       h('div', { class: 'co', text: `${j.company} · ${place(j)}${also.length ? ` +${also.length} more` : ''}` }),
       h('div', { class: 'job-meta' },
         h('span', { class: `pill ${j.pay_lpa && j.pay_lpa >= S.data.settings.min_fixed_lpa ? 'good' : ''}`, text: payText(j) }),
         j.cv ? h('span', { class: 'pill good' }, icon('file'), 'CV ready') : null,
         draft ? h('span', { class: `pill ${draft.status === 'SENT' ? 'good' : draft.status === 'PENDING' ? 'warn' : ''}` }, icon('mail'), draft.status === 'SENT' ? 'Emailed' : draft.status === 'PENDING' ? 'Email waiting' : 'Email ' + draft.status.toLowerCase()) : null,
         h('span', { class: 'pill', text: `Found ${ago(j.first_seen)}` })),
-      j.reasons ? h('div', { class: 'job-why', text: j.reasons }) : null);
+      jobSeg(j) === 'hidden' && j.hidden_why ? h('div', { class: 'job-why hid', text: `Hidden: ${j.hidden_why}` }) : null,
+      j.reasons ? h('div', { class: 'job-why', text: j.reasons }) : null,
+      src ? h('a', { class: 'job-src', href: src, target: '_blank', rel: 'noopener noreferrer', title: `Open the post on ${SOURCE[j.source] || 'its site'}` },
+        icon('ext'), h('span', { class: 'job-src-site', text: isLinkedIn(j) ? 'LinkedIn' : SOURCE[j.source] || 'Job post' }), h('span', { class: 'job-src-url', text: prettyUrl(src) }))
+        : h('div', { class: 'job-src none', text: 'No link saved for this job' }));
   }
   function jobDrawer(j) {
     const sameRole = groupJobs(S.data.jobs.filter((x) => x.company === j.company)).find((g) => g.job.id === j.id || g.also.some((a) => a.id === j.id));
@@ -853,13 +898,16 @@
         h('dt', { text: 'Pay' }), h('dd', { text: j.salary_text || payText(j) }),
         h('dt', { text: 'Experience asked' }), h('dd', { text: j.min_exp !== null && j.min_exp !== undefined ? `${j.min_exp}+ years` : 'Not stated' }),
         h('dt', { text: 'Role type' }), h('dd', { text: j.family || '–' }),
-        h('dt', { text: 'Found' }), h('dd', { text: `${when(j.first_seen)} IST via ${SOURCE[j.source] || j.source}` }),
+        h('dt', { text: 'Found' }), h('dd', { text: `${when(j.first_seen)} IST, on ${foundOn(j)}` }),
+        h('dt', { text: 'Job post' }), h('dd', null, safeUrl(j.url) ? extLink(j.url, prettyUrl(j.url)) : 'No link saved for this job'),
         j.posted ? h('dt', { text: 'Posted' }) : null, j.posted ? h('dd', { text: `${day(j.posted)} (${ago(j.posted)})` }) : null,
         j.poster ? h('dt', { text: 'Posted by' }) : null, j.poster ? h('dd', null, safeUrl(j.poster_url) ? extLink(j.poster_url, j.poster) : j.poster) : null,
+        jobSeg(j) === 'hidden' ? h('dt', { text: 'Hidden because' }) : null, jobSeg(j) === 'hidden' ? h('dd', { text: j.hidden_why || 'low fit' }) : null,
         h('dt', { text: 'Why it fits' }), h('dd', { text: j.reasons || '–' })),
       h('div', { class: 'links' },
-        extLink(j.url, h('span', null, icon('ext'), ' Open job / apply'), 'btn primary'),
+        extLink(j.url, h('span', null, icon('ext'), isLinkedIn(j) ? ' Open on LinkedIn' : ' Open job / apply'), 'btn primary'),
         j.cv && j.cv.pdf ? h('button', { class: 'btn', onclick: () => openFile(j.cv.pdf, `CV for ${j.title}`) }, icon('file'), 'Tailored CV') : null),
+      jdBlock(j),
       drafts.length ? h('div', null, h('div', { class: 'section-title', style: 'margin:4px 0 8px' }, h('h2', { text: 'Emails for this job' })),
         h('div', { class: 'todo' }, drafts.map((x) => { const c = C(x.contact_id); return h('div', { class: 'todo-item' }, h('span', { class: 'todo-ico violet' }, icon('mail')),
           h('div', { class: 'todo-main' }, h('div', { class: 'todo-title', text: `${KIND[x.kind] || 'Email'} to ${c ? c.name : 'contact'}` }), h('div', { class: 'todo-sub', text: c ? `${c.title || ''} · ${c.email}` : '' })),
@@ -930,7 +978,8 @@
       h('div', { class: 'mail-h' }, h('span', { class: 'avatar', text: initials(c ? c.name : '?') }),
         h('div', { class: 'mail-who' }, h('div', { class: 'n', text: c ? c.name : 'Unknown contact' }),
           h('div', { class: 'r', text: c ? [c.title, c.company, `${c.email} (${c.email_status})`].filter(Boolean).join(' · ') : '' }),
-          j ? h('a', { href: `#/jobs/${j.id}`, class: 'r', style: 'display:block', text: `${j.title} at ${j.company}` }) : null),
+          j ? h('a', { href: `#/jobs/${j.id}`, class: 'r', style: 'display:block', text: `${j.title} at ${j.company}` }) : null,
+          j && safeUrl(j.url) ? extLink(j.url, h('span', null, icon('ext'), ` Job post on ${isLinkedIn(j) ? 'LinkedIn' : SOURCE[j.source] || 'its site'}`), 'r mail-src') : null),
         h('div', { class: 'mail-status' }, mailPill(x), h('span', { class: 'faint', text: `${KIND[x.kind] || x.kind} · #${x.id}` }))),
       h('div', { class: 'mail-subj', text: x.subject }),
       body,

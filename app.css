@@ -267,6 +267,25 @@ select.select { height: 36px; border-radius: 10px; border: 1px solid var(--borde
 .job .co { color: var(--text-2); font-size: 13px; }
 .job-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .job-why { color: var(--text-3); font-size: 12px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.job-why.hid { color: var(--text-2); font-weight: 550; }
+/* The title link covers the whole card (opens the details); the post link sits above it and opens the post. */
+.job { position: relative; min-width: 0; }   /* a long post link must not widen the card on a phone */
+.job-open { color: inherit; text-decoration: none; }
+.job-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.job-open:focus-visible { outline: none; }
+.job:has(.job-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.job-src { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; padding-top: 9px;
+           border-top: 1px solid var(--border); font-size: 12.5px; color: var(--accent-strong); text-decoration: none; }
+.job-src:hover .job-src-site, .job-src:focus-visible .job-src-site { text-decoration: underline; }
+.job-src svg { flex: none; width: 14px; height: 14px; }
+.job-src-site { flex: none; font-weight: 600; }
+.job-src-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
+.job-src.none { color: var(--text-3); }
+.jd { padding: 14px 16px; border-radius: 10px; background: var(--surface-2); white-space: pre-wrap; font: 13.5px/1.6 var(--font);
+      overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+.jd.open { max-height: none; }
+.mail-src { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; }
+.mail-src svg { width: 13px; height: 13px; }
 
 /* ---------- emails ---------- */
 .mail { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 12px; overflow: hidden;
@@ -374,7 +393,7 @@ table.t td.num, table.t th.num { text-align: right; }
   .tile.hero, .tiles .tile:last-child:nth-child(even) { grid-column: span 2; }
   .tiles.four .tile:last-child { grid-column: auto; }
   .cols-3 { grid-template-columns: 1fr; }
-  .jobs { grid-template-columns: 1fr; }
+  .jobs { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: 1fr; gap: 2px; }
   .kv dd { margin-bottom: 8px; }
   .funnel-row { grid-template-columns: 104px 1fr 36px; }
