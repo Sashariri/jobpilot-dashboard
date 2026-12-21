@@ -478,8 +478,8 @@
       case 'job.picked': { const j = job(e.entity_id); return { ico: 'sparkle', cls: 'job', cat: 'jobs', t: `You asked JobPilot to prepare ${jobTxt(j) || 'job ' + e.entity_id}`, s: d.via === 'github_issue' ? 'From your phone / dashboard' : '', link: j ? `#/jobs/${e.entity_id}` : null }; }
       case 'job.prepared': { const j = job(e.entity_id); const x = d.draft && D(d.draft); const c = x && C(x.contact_id);
         return { ico: d.draft ? 'mail' : 'info', cls: d.draft ? 'email' : 'warn', cat: 'jobs', link: j ? `#/jobs/${e.entity_id}` : null,
-          t: `Prepared ${jobTxt(j) || 'job ' + e.entity_id}${d.draft ? `: email${c ? ' to ' + c.name : ''} drafted for your OK` : ': nobody to email yet'}`,
-          s: [d.cv ? 'new tailored CV' : '', d.draft ? '' : contactWhy(d.contact), d.note || ''].filter(Boolean).join(' · ') }; }
+          t: `Prepared ${jobTxt(j) || 'job ' + e.entity_id}${d.draft ? `: email${c ? ' to ' + c.name : ''} ready for your OK` : ': no email drafted'}`,
+          s: [d.cv ? 'new tailored CV' : '', d.draft ? '' : contactWhy(d.contact), noteWords(d.note)].filter(Boolean).join(' · ') }; }
       case 'company.hunter_searched': { const j = job(d.job); return { ico: 'search', cls: '', cat: 'people', link: j ? `#/jobs/${d.job}` : null,
         t: `Hunter found nobody suitable to email${j ? ' at ' + j.company : ''}`, s: 'JobPilot will not search there again for 2 weeks, to save your free credits' }; }
       case 'contact.auto_found': { const c = C(e.entity_id); const j = job(d.job); return { ico: 'userplus', cls: 'job', cat: 'people', t: `Found ${c ? c.name : 'a contact'}${c?.title ? ', ' + c.title : ''}${c?.company ? ' at ' + c.company : ''}`, s: `Hunter · email ${d.status || ''}${j ? ' · for ' + jobTxt(j) : ''}`, link: '#/people' }; }
@@ -945,6 +945,15 @@
     if (/^found |^job poster|^existing |already in your contacts/.test(how)) return '';
     return how;
   }
+  // The cloud's notes about a job, in plain words.
+  function noteWords(note) {
+    return (note || '')
+      .replace(/(\S+) already has draft (\d+); one email per person/g, '$1 already has email $2 from you about a similar job (one email per person)')
+      .replace(/(\S+) was emailed draft (\d+); one email per person/g, 'you already emailed $1 (email $2) about a similar job (one email per person)')
+      .replace(/draft: Email status is '(\w+)'[^;]*/g, "the email address found couldn't be confirmed (Hunter rates it '$1'), so no email was drafted to it")
+      .replace(/CV failed: /g, "the CV couldn't be made: ")
+      .replace(/draft: /g, 'no email drafted: ');
+  }
   function msgBox(label, text, extra = null) {
     return h('div', { class: 'msg' }, h('div', { class: 'msg-h' }, h('b', { text: label }), extra, copyBtn(text)), h('div', { class: 'msg-t', text }));
   }
@@ -994,8 +1003,8 @@
           mailPill(x), h('a', { class: 'btn sm', href: `#/emails/${x.id}`, text: 'Open' }));
       }))];
     } else if (prep) {
-      const why = contactWhy(prep.contact);
-      s2kids = [h('p', { text: `No email yet${why ? `: ${why}` : ''}.${prep.note ? ` (${prep.note})` : ''}` }),
+      const why = [contactWhy(prep.contact), noteWords(prep.note)].filter(Boolean).join('; ');
+      s2kids = [h('p', { text: `No email yet${why ? `: ${why}` : ''}.` }),
         h('p', { class: 'muted', text: 'Meanwhile, apply on the site (step 1) and ask for a referral (step 3).' })];
     } else {
       s2kids = [h('p', { text: st.top_n ? `JobPilot prepares its top ${st.top_n} jobs by itself. Press “Prepare this job” to get a tailored CV and a drafted email for this one too.` : 'Press “Prepare this job” to get a tailored CV and a drafted email.' })];
