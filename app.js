@@ -1015,7 +1015,9 @@
     // 3. referral
     const people = p.people || [];
     let s3kids;
-    if (!j.plan) {
+    if (!j.plan && /^\(/.test(j.company || '')) {
+      s3kids = [h('p', { class: 'muted', text: `This post doesn't name the company. Open the post to see who is hiring${j.poster ? ` and message ${j.poster}` : ''}, then ask someone there for a referral.` })];
+    } else if (!j.plan) {
       s3kids = [h('p', { class: 'muted', text: 'After you press “Prepare this job”, this shows who to ask at the company and the exact messages to send.' })];
     } else {
       s3kids = [h('p', { class: 'muted', text: 'A referral from someone inside makes a shortlist far more likely. JobPilot never opens LinkedIn for you (LinkedIn bans bots), so you send these yourself: copy, paste, send.' })];
