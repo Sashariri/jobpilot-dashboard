@@ -72,6 +72,7 @@
     logo: 'M4 16l5-10 3 6 2-3 6 9',
     download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
     sparkle: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M5.6 5.6l2.8 2.8 M15.6 15.6l2.8 2.8 M5.6 18.4l2.8-2.8 M15.6 8.4l2.8-2.8',
+    copy: 'M20 9h-9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2z M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   };
   function icon(name, cls) {
     const svg = sv('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2,
@@ -255,6 +256,11 @@
     const gen = toDate(d.generated_at).getTime();
     let changed = false;
     for (const [k, p] of Object.entries(S.pending)) {
+      if (k[0] === 'j') {                                // "Prepare this job": done once the cloud has the request
+        const j = S.idx.jobs.get(Number(k.slice(1)));
+        if ((j && j.picked && toDate(j.picked).getTime() >= p.at - 120000) || Date.now() - p.at > 20 * 60000) { delete S.pending[k]; changed = true; }
+        continue;
+      }
       const x = S.idx.drafts.get(Number(k.slice(1)));
       if (fp(x) !== p.fp || gen > p.at + 6 * 60000 || Date.now() - p.at > 20 * 60000) { delete S.pending[k]; changed = true; }
     }
@@ -296,7 +302,7 @@
         : `GitHub said: ${e.message}`, true);
       return false;
     }
-    if (pendingKey) { S.pending[pendingKey] = { cmd: text, at: Date.now(), label, fp: fp(D(Number(pendingKey.slice(1)))) }; savePending(); }
+    if (pendingKey) { S.pending[pendingKey] = { cmd: text, at: Date.now(), label, fp: pendingKey[0] === 'd' ? fp(D(Number(pendingKey.slice(1)))) : '' }; savePending(); }
     toast(`${label || text} sent to the cloud. It runs in about a minute.`);
     watchCloud();
     paint(true);
@@ -336,6 +342,24 @@
     const t = h('div', { class: `toast${bad ? ' bad' : ''}`, text: msg });
     document.getElementById('toasts').append(t);
     setTimeout(() => t.remove(), bad ? 7000 : 4500);
+  }
+  // Copy text to the clipboard (with a fallback for older phones). Puts focus back where it was.
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall back below */ }
+    const back = document.activeElement;
+    const t = h('textarea', { style: 'position:fixed;top:-1000px;opacity:0', 'aria-hidden': 'true' });
+    t.value = text; document.body.append(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    t.remove(); if (back && back.focus) back.focus();
+    return ok;
+  }
+  function copyBtn(text, label = 'Copy') {
+    const txt = h('span', { text: label });
+    return h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+      if (await copyText(text)) { txt.textContent = 'Copied ✓'; setTimeout(() => { txt.textContent = label; }, 1800); }
+      else toast('Could not copy. Select the text and copy it by hand.', true);
+    } }, icon('copy'), txt);
   }
   let openDrawer = null;
   function drawer(title, body, { sub = null, actions = null } = {}) {
@@ -450,7 +474,14 @@
       case 'job.found': { const j = job(e.entity_id); return { ico: 'briefcase', cls: 'job', cat: 'jobs', t: `New job: ${d.title || j?.title || ''} at ${d.company || j?.company || ''}`, s: SOURCE[d.source] || d.source, link: `#/jobs/${e.entity_id}` }; }
       case 'job.status': { const j = job(e.entity_id); return { ico: 'check', cls: 'good', cat: 'jobs', t: `${jobTxt(j) || 'Job ' + e.entity_id} → ${(STATUS_PILL[d.to] || [d.to])[0]}`, s: d.via === 'github_issue' ? 'From your phone / dashboard' : '', link: `#/jobs/${e.entity_id}` }; }
       case 'job.shortlisted': case 'job.skipped': case 'job.closed': { const j = job(e.entity_id); return { ico: e.type === 'shortlisted' ? 'star' : 'ban', cls: '', cat: 'jobs', t: `${jobTxt(j) || 'Job ' + e.entity_id} ${e.type}`, s: d.why || '', link: j ? `#/jobs/${e.entity_id}` : null }; }
-      case 'cv.created': { const j = job(d.job_id); return { ico: 'file', cls: 'good', cat: 'cvs', t: `Tailored CV made for ${jobTxt(j) || 'job ' + d.job_id}`, s: `${d.mode === 'campus' ? 'Campus' : 'Off-campus'} format · ${d.passed ? 'checked against your master CV ✓' : 'check found issues'}`, link: j ? `#/jobs/${d.job_id}` : null }; }
+      case 'cv.created': { const j = job(d.job_id); return { ico: 'file', cls: 'good', cat: 'cvs', t: `Tailored CV made for ${jobTxt(j) || 'job ' + d.job_id}`, s: [`${d.mode === 'campus' ? 'Campus' : 'Off-campus'} format`, d.ats ? `ATS check ${d.ats}` : '', d.passed ? 'checked against your master CV ✓' : 'check found issues'].filter(Boolean).join(' · '), link: j ? `#/jobs/${d.job_id}` : null }; }
+      case 'job.picked': { const j = job(e.entity_id); return { ico: 'sparkle', cls: 'job', cat: 'jobs', t: `You asked JobPilot to prepare ${jobTxt(j) || 'job ' + e.entity_id}`, s: d.via === 'github_issue' ? 'From your phone / dashboard' : '', link: j ? `#/jobs/${e.entity_id}` : null }; }
+      case 'job.prepared': { const j = job(e.entity_id); const x = d.draft && D(d.draft); const c = x && C(x.contact_id);
+        return { ico: d.draft ? 'mail' : 'info', cls: d.draft ? 'email' : 'warn', cat: 'jobs', link: j ? `#/jobs/${e.entity_id}` : null,
+          t: `Prepared ${jobTxt(j) || 'job ' + e.entity_id}${d.draft ? `: email${c ? ' to ' + c.name : ''} drafted for your OK` : ': nobody to email yet'}`,
+          s: [d.cv ? 'new tailored CV' : '', d.draft ? '' : contactWhy(d.contact), d.note || ''].filter(Boolean).join(' · ') }; }
+      case 'company.hunter_searched': { const j = job(d.job); return { ico: 'search', cls: '', cat: 'people', link: j ? `#/jobs/${d.job}` : null,
+        t: `Hunter found nobody suitable to email${j ? ' at ' + j.company : ''}`, s: 'JobPilot will not search there again for 2 weeks, to save your free credits' }; }
       case 'contact.auto_found': { const c = C(e.entity_id); const j = job(d.job); return { ico: 'userplus', cls: 'job', cat: 'people', t: `Found ${c ? c.name : 'a contact'}${c?.title ? ', ' + c.title : ''}${c?.company ? ' at ' + c.company : ''}`, s: `Hunter · email ${d.status || ''}${j ? ' · for ' + jobTxt(j) : ''}`, link: '#/people' }; }
       case 'contact.added': { const c = C(e.entity_id); return { ico: 'userplus', cls: '', cat: 'people', t: `Contact saved: ${c ? c.name : '#' + e.entity_id}`, s: [CTYPE[d.type] || d.type, d.source].filter(Boolean).join(' · '), link: '#/people' }; }
       case 'contact.forgotten': return { ico: 'ban', cls: '', cat: 'people', t: 'A contact was removed (privacy clean-up)', s: '' };
@@ -462,6 +493,7 @@
       case 'draft.cancelled_duplicate': return { ico: 'ban', cls: '', cat: 'emails', t: `Duplicate email ${e.entity_id} cancelled`, s: `One email per person: kept email ${d.kept}`, link: `#/emails/${e.entity_id}` };
       case 'draft.cancelled': case 'draft.rejected': return { ico: 'ban', cls: '', cat: 'emails', t: `Email ${e.entity_id} ${e.type === 'rejected' ? 'skipped' : 'cancelled'}`, s: d.why || who(e.entity_id), link: D(e.entity_id) ? `#/emails/${e.entity_id}` : null };
       case 'draft.edited': return { ico: 'pen', cls: 'email', cat: 'emails', t: `Email ${e.entity_id} edited`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
+      case 'draft.cv_updated': return { ico: 'file', cls: 'email', cat: 'emails', t: `Email ${e.entity_id} now attaches the new CV`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
       case 'draft.redrafted': return { ico: 'sparkle', cls: 'email', cat: 'emails', t: `Email ${e.entity_id} rewritten with the latest wording`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
       case 'draft.snoozed': return { ico: 'clock', cls: '', cat: 'emails', t: `Email ${e.entity_id} snoozed for ${d.days || 2} days`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
       case 'draft.failed': return { ico: 'alert', cls: 'bad', cat: 'emails', t: `Email ${e.entity_id} failed to send`, s: d.error || D(e.entity_id)?.failure || '', link: `#/emails/${e.entity_id}` };
@@ -485,6 +517,9 @@
       case 'settings.key_saved': return { ico: 'key', cls: '', cat: 'settings', t: `Key saved: ${d.name || ''}`, s: '' };
       case 'system.cleanup': return { ico: 'ban', cls: '', cat: 'settings', t: `Removed test data: ${(d.jobs || []).join(', ') || 'sample rows'}`,
         s: `${d.why || ''} · ${plural(d.drafts || 0, 'draft')}, ${plural(d.cvs || 0, 'CV')}, ${plural(d.contacts || 0, 'contact')}, ${plural(d.log_lines || 0, 'log line')}` };
+      case 'system.restyled': return { ico: 'sparkle', cls: 'email', cat: 'emails', link: '#/emails',
+        t: 'Waiting emails rewritten in the new, more professional wording',
+        s: `${plural(d.rewritten || 0, 'email')} rewritten${d.kept ? ` · ${d.kept} kept their old text (could not be rewritten)` : ''}` };
       case 'system.rescored': {
         const back = d.now_shown || [], gone = d.now_hidden || [];
         return { ico: 'refresh', cls: back.length ? 'good' : '', cat: 'jobs', link: '#/jobs',
@@ -694,7 +729,7 @@
     const row3 = h('div', { class: 'grid cols-2', style: 'margin-top:16px' },
       card('Latest activity', null, recent.length ? h('div', null, recent.map(evRow)) : empty('Nothing yet'), h('a', { href: '#/activity', class: 'btn sm', text: 'All activity' })),
       card('Top jobs right now', 'Best match first, one line per role', h('div', { class: 'todo' }, topJobs.map(({ job: j, also }) => h('div', { class: 'todo-item' },
-        h('span', { class: `prio ${j.priority}`, text: j.priority || '–' }),
+        prioBadge(j.priority),
         h('div', { class: 'todo-main' }, h('a', { class: 'todo-title', href: `#/jobs/${j.id}`, style: 'color:var(--text);display:block', text: j.title }),
           h('div', { class: 'todo-sub', text: `${j.company} · ${place(j)}${also.length ? ` · +${also.length} more ${also.length === 1 ? 'city' : 'cities'}` : ''} · ${payText(j)}` })),
         h('span', { class: 'score', text: j.score })))), h('a', { href: '#/jobs', class: 'btn sm', text: 'All jobs' })));
@@ -837,6 +872,185 @@
         box.classList.toggle('open'); ev.currentTarget.textContent = box.classList.contains('open') ? 'Show less' : 'Show all'; } }) : null,
       preview ? h('p', { class: 'help', style: 'margin:8px 0 0', text: 'JobPilot never opens LinkedIn itself, so it only has this preview. The full description is on LinkedIn: use "Open on LinkedIn" above.' }) : null);
   }
+  // ------------------------------------------------------------------ what P1 / P2 / tiers mean
+  const PRIO_WORDS = { P1: ['Apply first', 'strong match'], P2: ['Worth applying', 'good match'], P3: ['Weaker match', 'apply only if it excites you'] };
+  const TIER_SHORT = { A: 'top target', B: 'strong option', C: 'lower on your list' };
+  function prioRange(p) {
+    const pr = (S.data && S.data.settings.priority) || { P1: 78, P2: 64 };
+    return p === 'P1' ? `score ${pr.P1} or more` : p === 'P2' ? `score ${pr.P2}–${pr.P1 - 1}` : `score below ${pr.P2}`;
+  }
+  const prioTip = (p) => (PRIO_WORDS[p] ? `${p} = ${PRIO_WORDS[p][0].toLowerCase()}: ${PRIO_WORDS[p][1]}, ${prioRange(p)}` : '');
+  const prioBadge = (p) => h('span', { class: `prio ${p || ''}`, text: p || '–', title: prioTip(p) || null });
+  // The explainer on the Jobs page and in every job's details. key = where its open / closed state is kept.
+  function fitHelp(key = 'fitHelp') {
+    const st = S.data.settings, w = st.weights || {}, tb = st.tier_bonus || {}, tiers = st.tiers || {};
+    const parts = [
+      ['role_fit', 'Role: brand marketing first, then other marketing, product, consulting'],
+      ['cv_match', 'How much of the job description your CV already proves'],
+      ['pay_signal', `Pay: ₹${st.min_fixed_lpa} LPA+ fixed (a big brand counts as likely when pay isn't stated)`],
+      ['location', 'Place: remote first, then Delhi NCR, then other cities'],
+      ['ease', 'Fresher-friendly: 0–3 years asked, not a senior title'],
+      ['fresh', 'Posted in the last few days'],
+    ].filter(([k]) => w[k]);
+    return h('details', { class: 'explain', open: S.f[key] || null, ontoggle: (ev) => { S.f[key] = ev.currentTarget.open; } },
+      h('summary', null, icon('info'), h('span', { text: 'What do P1, P2, P3 and Tier A, B, C mean?' })),
+      h('div', { class: 'explain-b' },
+        h('p', null, 'Every job gets a ', h('b', { text: 'score out of 100' }), ' for how well it fits what you want. ',
+          h('b', { text: 'P1, P2, P3' }), ' is the priority that score gives. The ', h('b', { text: 'tier' }), ' is how much you want that company.'),
+        h('div', { class: 'explain-grid' }, ['P1', 'P2', 'P3'].map((p) => h('div', { class: 'explain-row' }, prioBadge(p),
+          h('div', null, h('b', { text: PRIO_WORDS[p][0] }), h('span', { class: 'muted', text: ` · ${PRIO_WORDS[p][1]}, ${prioRange(p)}` }))))),
+        st.top_n ? h('p', { class: 'muted', text: `Every cloud run, JobPilot prepares its best ${st.top_n} jobs scoring ${st.min_score}+ by itself (at most ${st.max_jobs_per_company} per company): a tailored CV and an email for you to approve. For any other job, open it and press “Prepare this job”.` }) : null,
+        h('h3', { text: 'How the score is made' }),
+        h('ul', { class: 'explain-list' }, parts.map(([k, t]) => h('li', null, h('b', { text: `${Math.round(w[k] * 100)}%` }), h('span', { text: t })))),
+        h('p', { class: 'muted', text: `Then the company's tier adds a bonus: Tier A +${tb.A || 0}, Tier B +${tb.B || 0}, Tier C +${tb.C || 0}. Senior roles never go above P3, and posts older than 2 months lose points.` }),
+        h('h3', { text: 'Company tiers' }),
+        h('div', { class: 'explain-grid' }, ['A', 'B', 'C'].filter((t) => tiers[t]).map((t) => h('div', { class: 'explain-row' },
+          h('span', { class: 'tier', text: `Tier ${t}` }),
+          h('div', null, h('div', { text: tiers[t].means }),
+            tiers[t].examples && tiers[t].examples.length ? h('div', { class: 'muted', text: `e.g. ${tiers[t].examples.join(', ')}` }) : null))))));
+  }
+
+  // ------------------------------------------------------------------ one job: CV check and the plan
+  function cvBlock(j) {
+    const v = j.cv;
+    if (!v) return null;
+    const a = v.ats, kw = a && a.keywords;
+    return h('div', null,
+      h('div', { class: 'section-title', style: 'margin:4px 0 8px' }, h('h2', { text: 'Your CV for this job' }),
+        h('span', { class: 'sub', text: `${v.mode === 'campus' ? 'Campus' : 'Off-campus'} format · made ${ago(v.created)}` })),
+      h('div', { class: 'links' },
+        v.pdf ? h('button', { class: 'btn', onclick: () => openFile(v.pdf, `CV for ${j.title}`) }, icon('file'), 'Open the PDF') : null,
+        v.docx ? h('button', { class: 'btn', onclick: () => openFile(v.docx, `CV for ${j.title} (Word)`) }, icon('download'), 'Word copy to edit') : null),
+      h('div', { class: 'links', style: 'margin-top:10px' },
+        a ? pill(`ATS check: ${a.passed} of ${a.total} passed${a.ok ? ' ✓' : ''}`, a.ok ? 'good' : 'warn') : pill('Made before the ATS check existed', ''),
+        v.passed ? pill('Every line is from your master CV ✓', 'good') : pill('Check found issues', 'warn'),
+        v.current === false ? pill('Older layout', 'warn') : null),
+      a && a.checks ? h('details', { class: 'table-view', style: 'margin-top:8px' }, h('summary', { text: 'What the ATS check looked at' }),
+        h('ul', { class: 'checks' }, a.checks.map((c) => h('li', { class: c.ok ? 'ok' : 'bad' }, icon(c.ok ? 'check' : 'alert'),
+          h('span', null, c.label, !c.ok && c.detail ? h('span', { class: 'muted', text: ` (${c.detail})` }) : null))))) : null,
+      kw && kw.total ? h('p', { class: 'help', style: 'margin:8px 0 0' },
+        h('b', { text: `${kw.found.length} of ${kw.total} keywords` }), ' from the job description are in this CV',
+        kw.found.length ? `: ${kw.found.join(', ')}.` : '.',
+        kw.missing.length ? ` Not in it: ${kw.missing.join(', ')}. Add these to your master CV only if they are true for you.` : '') : null,
+      v.current === false ? h('p', { class: 'help', style: 'margin:8px 0 0', text: 'Made with the older layout. Press “Prepare this job” to get one in the new layout.' }) : null);
+  }
+  // Why there is nobody to email yet, in plain words (from the cloud's preparation result).
+  function contactWhy(how) {
+    if (!how) return '';
+    if (/^no contact yet/.test(how)) return 'nobody to email yet';
+    if (/^no company domain/.test(how)) return "JobPilot doesn't know this company's email address format yet";
+    if (/auto-find is off|HUNTER_API_KEY/.test(how)) return 'automatic email finding is off';
+    if (/already today/.test(how)) return "today's free email searches are used up; it tries again on tomorrow's runs";
+    if (/this month|monthly Hunter credits/.test(how)) return "this month's free email searches are used up";
+    if (/^found |^job poster|^existing |already in your contacts/.test(how)) return '';
+    return how;
+  }
+  function msgBox(label, text, extra = null) {
+    return h('div', { class: 'msg' }, h('div', { class: 'msg-h' }, h('b', { text: label }), extra, copyBtn(text)), h('div', { class: 'msg-t', text }));
+  }
+  function planBlock(j, drafts, act) {
+    const p = j.plan || {}, st = S.data.settings, ctrl = S.data.control_issue;
+    const applied = ['APPLIED', 'INTERVIEW', 'OFFER'].includes(j.status);
+    const prep = p.prepared;
+    const pickedAt = j.picked ? toDate(j.picked).getTime() : 0;
+    const preparing = !!S.pending[`j${j.id}`] || (pickedAt > 0 && Date.now() - pickedAt < 25 * 60000
+      && !(prep && prep.at && toDate(prep.at).getTime() >= pickedAt - 1000));
+    const firsts = drafts.filter((x) => x.kind === 'initial' && !['CANCELLED', 'REJECTED'].includes(x.status)).sort((a, b) => b.id - a.id);
+    const emailed = firsts.some((x) => x.status === 'SENT');
+    const showPrep = !preparing && (!j.cv || j.cv.current === false || (!firsts.length && !prep));
+    const prepBtn = h('button', { class: 'btn primary', disabled: !ctrl || null, title: ctrl ? null : 'Needs your control panel card (made on the next cloud run)', onclick: async () => {
+      const ok = await confirmBox({ title: 'Prepare this job?', ok: 'Prepare',
+        text: [`${j.title} at ${j.company}.`,
+          'JobPilot makes a CV tailored to this job, finds the best person to email (whoever posted it, or one Hunter search) and drafts the email for your OK. Nothing is sent until you approve it.',
+          'It takes about 3 minutes. This page updates by itself.'] });
+      if (ok) command(ctrl, `/prepare ${j.id}`, { label: 'Prepare', pendingKey: `j${j.id}` });
+    } }, icon('sparkle'), 'Prepare this job');
+    const step = (n, title, done, ...kids) => h('li', { class: `step${done ? ' done' : ''}` },
+      h('span', { class: 'step-n', 'aria-hidden': 'true' }, done ? icon('check') : String(n)),
+      h('div', { class: 'step-b' }, h('div', { class: 'step-t' }, title, done ? h('span', { class: 'sr-only', text: ' (done)' }) : null), ...kids));
+    const where = isLinkedIn(j) ? 'LinkedIn' : SOURCE[j.source] && !isAlert(j) ? `the ${SOURCE[j.source]} page` : 'the job post';
+
+    // 1. apply
+    const s1 = step(1, 'Apply on the job post', applied,
+      applied ? h('p', { text: `Done: you marked it applied${j.applied_via ? ` (${j.applied_via})` : ''}.` })
+        : h('p', { text: `Apply on ${where} with your tailored CV, then press “Mark applied” so your email says you've applied.` }),
+      applied ? null : h('div', { class: 'links' },
+        safeUrl(j.url) ? extLink(j.url, h('span', null, icon('ext'), ' Open the job post'), 'btn sm') : null,
+        j.cv && j.cv.pdf ? h('button', { class: 'btn sm', onclick: () => openFile(j.cv.pdf, `CV for ${j.title}`) }, icon('file'), 'Tailored CV') : null,
+        ctrl ? act('Mark applied', '/applied', 'check', 'sm') : null));
+
+    // 2. email
+    let s2kids;
+    if (preparing) {
+      s2kids = [h('p', { class: 'working' }, h('span', { class: 'spin' }), ` Preparing… JobPilot is making your CV and looking for the right person to email (asked ${ago(j.picked || new Date(S.pending[`j${j.id}`]?.at || Date.now()).toISOString())}).`)];
+    } else if (firsts.length) {
+      s2kids = [h('div', { class: 'todo' }, firsts.slice(0, 3).map((x) => {
+        const c = C(x.contact_id);
+        const next = x.status === 'PENDING' || x.status === 'DRAFT' ? 'Read it, then press Send (or edit it first)'
+          : x.status === 'APPROVED' ? `Approved: goes out in the send window (${st.send_window})`
+            : x.status === 'SENT' ? `Sent ${ago(x.sent)}` : x.status === 'FAILED' ? (x.failure || 'Failed to send') : '';
+        return h('div', { class: 'todo-item' },
+          h('div', { class: 'todo-main' }, h('div', { class: 'todo-title', text: `To ${c ? c.name : 'contact'}${c && CTYPE[c.type] ? `, ${CTYPE[c.type].toLowerCase()}` : ''}` }), h('div', { class: 'todo-sub', text: next })),
+          mailPill(x), h('a', { class: 'btn sm', href: `#/emails/${x.id}`, text: 'Open' }));
+      }))];
+    } else if (prep) {
+      const why = contactWhy(prep.contact);
+      s2kids = [h('p', { text: `No email yet${why ? `: ${why}` : ''}.${prep.note ? ` (${prep.note})` : ''}` }),
+        h('p', { class: 'muted', text: 'Meanwhile, apply on the site (step 1) and ask for a referral (step 3).' })];
+    } else {
+      s2kids = [h('p', { text: st.top_n ? `JobPilot prepares its top ${st.top_n} jobs by itself. Press “Prepare this job” to get a tailored CV and a drafted email for this one too.` : 'Press “Prepare this job” to get a tailored CV and a drafted email.' })];
+    }
+    if (showPrep && ctrl) s2kids.push(h('div', { class: 'links' }, prepBtn));
+    const s2 = step(2, 'Email the recruiter or hiring manager', emailed, ...s2kids);
+
+    // 3. referral
+    const people = p.people || [];
+    let s3kids;
+    if (!j.plan) {
+      s3kids = [h('p', { class: 'muted', text: 'After you press “Prepare this job”, this shows who to ask at the company and the exact messages to send.' })];
+    } else {
+      s3kids = [h('p', { class: 'muted', text: 'A referral from someone inside makes a shortlist far more likely. JobPilot never opens LinkedIn for you (LinkedIn bans bots), so you send these yourself: copy, paste, send.' })];
+      if (people.length) {
+        s3kids.push(h('div', { class: 'sub-t', text: `People you know at ${j.company}` }),
+          ...people.map((c) => h('div', { class: 'person' },
+            h('div', { class: 'person-h' },
+              h('div', { class: 'todo-main' }, c.url ? extLink(c.url, c.name, 'todo-title') : h('div', { class: 'todo-title', text: c.name }),
+                h('div', { class: 'todo-sub', text: [c.position, c.alum ? 'MICA alum' : ''].filter(Boolean).join(' · ') })),
+              pill(...(CONN[c.status] || [c.status, '']))),
+            c.note ? msgBox('1. Connection request note', c.note) : null,
+            msgBox(c.note ? '2. After they accept' : 'Message to send', c.dm))));
+      }
+      const links = Object.entries(p.links || {});
+      if (links.length) {
+        s3kids.push(h('div', { class: 'sub-t', text: people.length ? 'Find more people' : `Find people at ${j.company} (opens LinkedIn in a new tab)` }),
+          h('div', { class: 'links' }, links.map(([label, url]) => extLink(url, label, 'btn sm'))));
+      }
+      if (p.notes) {
+        s3kids.push(h('div', { class: 'sub-t', text: 'Send a connection request with one of these notes (free accounts allow 200 characters). Replace [Name] with their first name.' }),
+          p.notes.alumni ? msgBox('To a MICA alum', p.notes.alumni) : null,
+          p.notes.recruiter ? msgBox('To a recruiter', p.notes.recruiter) : null,
+          p.notes.team ? msgBox('To someone in the team', p.notes.team) : null);
+      }
+      if (p.referral_dm) s3kids.push(h('div', { class: 'sub-t', text: 'When they accept, send this referral request:' }), msgBox('Referral request', p.referral_dm));
+      if (p.poster_dm && j.poster) {
+        s3kids.push(h('div', { class: 'sub-t', text: `${j.poster} posted this job. Comment on the post or message them:` }),
+          msgBox(`To ${j.poster}`, p.poster_dm, safeUrl(j.poster_url) ? extLink(j.poster_url, 'Profile', 'btn sm ghost') : null));
+      }
+      if (!people.length) s3kids.push(h('p', { class: 'help', style: 'margin:0', text: 'Once your LinkedIn connections are imported, people you already know here show up first.' }));
+    }
+    const s3 = step(3, 'Ask for a referral', people.some((c) => c.status === 'REFERRED'), ...s3kids);
+
+    // 4. follow up
+    const fd = st.followup_days || [4, 10];
+    const s4 = step(4, 'Follow up', false,
+      h('p', { class: 'muted', text: `No reply? JobPilot drafts a polite follow-up after ${fd[0]} days and a last one after ${fd[1]} days. Each waits for your OK, and they stop as soon as someone replies.` }));
+
+    return h('div', { class: 'plan' },
+      h('div', { class: 'section-title', style: 'margin:4px 0 8px' }, h('h2', { text: 'Your plan for this job' }),
+        h('span', { class: 'sub', text: j.picked ? `You picked this ${ago(j.picked)}` : '4 steps' })),
+      h('ol', { class: 'steps' }, s1, s2, s3, s4));
+  }
+
   function jobs() {
     const f = S.f, d = S.data;
     const fams = [...new Set(d.jobs.map((j) => j.family).filter(Boolean))].sort();
@@ -866,23 +1080,24 @@
       h('div', { class: 'toolbar' }, seg),
       h('div', { class: 'toolbar' }, search,
         sel(f.fam, [['all', 'All role types'], ...fams.map((x) => [x, x[0].toUpperCase() + x.slice(1)])], (v) => { f.fam = v; }, 'Role type'),
-        sel(f.prio, [['all', 'Any fit'], ['P1', 'P1 strong fit'], ['P2', 'P2 good fit'], ['P3', 'P3 weaker fit']], (v) => { f.prio = v; }, 'Fit'),
+        sel(f.prio, [['all', 'Any priority'], ['P1', 'P1 · apply first'], ['P2', 'P2 · worth applying'], ['P3', 'P3 · weaker match']], (v) => { f.prio = v; }, 'Priority'),
         sel(f.sort, [['score', 'Best match first'], ['new', 'Newest first'], ['company', 'By company']], (v) => { f.sort = v; }, 'Sort'),
         tog('Remote only', 'remote'), tog(`₹${d.settings.min_fixed_lpa} LPA+ stated`, 'pay'), tog('One line per role', 'group')),
-      countLine, grid);
+      fitHelp(), countLine, grid);
   }
   function jobCard({ job: j, also }) {
     const draft = j.drafts.map(D).filter(Boolean).sort((a, b) => b.id - a.id)[0];
     const src = safeUrl(j.url);
     // The whole card opens the details (the title link stretches over it); the link at the bottom opens the post.
     return h('article', { class: 'job' },
-      h('div', { class: 'job-top' }, h('span', { class: `prio ${j.priority}`, text: j.priority || '–' }), statusPill(j.status),
+      h('div', { class: 'job-top' }, prioBadge(j.priority), statusPill(j.status),
         j.remote ? h('span', { class: 'pill blue' }, icon('globe'), 'Remote') : null, h('span', { class: 'score', text: `${j.score}` })),
       h('h3', null, h('a', { class: 'job-open', href: `#/jobs/${j.id}`, text: j.title })),
       h('div', { class: 'co', text: `${j.company} · ${place(j)}${also.length ? ` +${also.length} more` : ''}` }),
       h('div', { class: 'job-meta' },
         h('span', { class: `pill ${j.pay_lpa && j.pay_lpa >= S.data.settings.min_fixed_lpa ? 'good' : ''}`, text: payText(j) }),
-        j.cv ? h('span', { class: 'pill good' }, icon('file'), 'CV ready') : null,
+        j.picked ? h('span', { class: 'pill violet' }, icon('sparkle'), 'You picked this') : null,
+        j.cv ? h('span', { class: 'pill good' }, icon('file'), j.cv.ats && j.cv.ats.ok ? 'CV ready · ATS ✓' : 'CV ready') : null,
         draft ? h('span', { class: `pill ${draft.status === 'SENT' ? 'good' : draft.status === 'PENDING' ? 'warn' : ''}` }, icon('mail'), draft.status === 'SENT' ? 'Emailed' : draft.status === 'PENDING' ? 'Email waiting' : 'Email ' + draft.status.toLowerCase()) : null,
         h('span', { class: 'pill', text: `Found ${ago(j.first_seen)}` })),
       jobSeg(j) === 'hidden' && j.hidden_why ? h('div', { class: 'job-why hid', text: `Hidden: ${j.hidden_why}` }) : null,
@@ -900,9 +1115,11 @@
       if (await confirmBox({ title: `${label}?`, text: `${j.title} at ${j.company}. The cloud updates it in about a minute.`, ok: label })) command(ctrl, `${cmd} ${j.id}`, { label });
     } }, icon(ico), label);
     const body = h('div', { class: 'grid', style: 'gap:16px' },
-      h('div', { class: 'links' }, h('span', { class: `prio ${j.priority}`, text: j.priority || '–' }), statusPill(j.status), j.remote ? pill('Remote', 'blue') : null, pill(`Score ${j.score}`, 'blue')),
+      h('div', { class: 'links' }, prioBadge(j.priority), statusPill(j.status), j.remote ? pill('Remote', 'blue') : null, pill(`Score ${j.score} of 100`, 'blue'),
+        j.tier ? h('span', { class: 'tier', text: `Tier ${j.tier}`, title: (S.data.settings.tiers || {})[j.tier]?.means || null }) : null),
       h('dl', { class: 'kv' },
-        h('dt', { text: 'Company' }), h('dd', { text: [j.company, j.tier ? `Tier ${j.tier}` : '', j.sector].filter(Boolean).join(' · ') }),
+        h('dt', { text: 'Priority' }), h('dd', { text: PRIO_WORDS[j.priority] ? `${j.priority}: ${PRIO_WORDS[j.priority][0].toLowerCase()} (${PRIO_WORDS[j.priority][1]}, ${prioRange(j.priority)})` : '–' }),
+        h('dt', { text: 'Company' }), h('dd', { text: [j.company, j.tier ? `Tier ${j.tier} (${TIER_SHORT[j.tier] || ''})` : '', j.sector].filter(Boolean).join(' · ') }),
         h('dt', { text: 'Where' }), h('dd', { text: place(j) }),
         h('dt', { text: 'Pay' }), h('dd', { text: j.salary_text || payText(j) }),
         h('dt', { text: 'Experience asked' }), h('dd', { text: j.min_exp !== null && j.min_exp !== undefined ? `${j.min_exp}+ years` : 'Not stated' }),
@@ -913,9 +1130,12 @@
         j.poster ? h('dt', { text: 'Posted by' }) : null, j.poster ? h('dd', null, safeUrl(j.poster_url) ? extLink(j.poster_url, j.poster) : j.poster) : null,
         jobSeg(j) === 'hidden' ? h('dt', { text: 'Hidden because' }) : null, jobSeg(j) === 'hidden' ? h('dd', { text: j.hidden_why || 'low fit' }) : null,
         h('dt', { text: 'Why it fits' }), h('dd', { text: j.reasons || '–' })),
+      fitHelp('fitHelpJob'),
       h('div', { class: 'links' },
         extLink(j.url, h('span', null, icon('ext'), isLinkedIn(j) ? ' Open on LinkedIn' : ' Open job / apply'), 'btn primary'),
         j.cv && j.cv.pdf ? h('button', { class: 'btn', onclick: () => openFile(j.cv.pdf, `CV for ${j.title}`) }, icon('file'), 'Tailored CV') : null),
+      planBlock(j, drafts, act),
+      cvBlock(j),
       jdBlock(j),
       drafts.length ? h('div', null, h('div', { class: 'section-title', style: 'margin:4px 0 8px' }, h('h2', { text: 'Emails for this job' })),
         h('div', { class: 'todo' }, drafts.map((x) => { const c = C(x.contact_id); return h('div', { class: 'todo-item' }, h('span', { class: 'todo-ico violet' }, icon('mail')),
@@ -1018,7 +1238,7 @@
       } else if (f.people === 'referrals') {
         box.replaceChildren(h('div', { class: 'callout', style: 'margin-bottom:12px' }, icon('info'), h('span', { text: 'Companies ranked for referral outreach: strong open roles, people you know, tier and recent news. You message people yourself on LinkedIn; JobPilot never touches your account.' })),
           h('div', { class: 'grid cols-2' }, d.referrals.map((r) => { const bj = J(r.best_job); return h('section', { class: 'card' }, h('div', { class: 'card-b ref', style: 'padding-top:16px' },
-            h('div', { class: 'ref-h' }, h('span', { class: `prio ${r.priority}`, text: r.priority || '–' }), h('h3', { text: r.company }), h('span', { class: 'muted', style: 'margin-left:auto;font-size:12.5px', text: `${plural(r.jobs, 'open job')} · ${plural(r.news, 'news item')}` })),
+            h('div', { class: 'ref-h' }, prioBadge(r.priority), h('h3', { text: r.company }), h('span', { class: 'muted', style: 'margin-left:auto;font-size:12.5px', text: `${plural(r.jobs, 'open job')} · ${plural(r.news, 'news item')}` })),
             bj ? h('a', { href: `#/jobs/${bj.id}`, text: `Best job: ${bj.title} (${bj.score})` }) : null,
             r.people.length ? h('div', null, r.people.map((p) => h('div', { class: 'person' }, h('span', { class: 'avatar', style: 'width:30px;height:30px;font-size:12px', text: initials(p.name) }),
               h('div', { class: 'todo-main' }, h('div', { class: 'todo-title', text: p.name }), h('div', { class: 'todo-sub', text: `${p.position || ''}${p.alum ? ' · MICA alum' : ''} · #${p.id}` })), pill(...(CONN[p.status] || [p.status, ''])), extLink(p.url, 'Profile', 'btn sm'))))

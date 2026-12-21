@@ -358,6 +358,55 @@ table.t td.num, table.t th.num { text-align: right; }
 .callout svg { width: 18px; height: 18px; flex: none; color: var(--accent-strong); margin-top: 1px; }
 .callout.warn svg { color: var(--warn-text); }
 
+/* ---------- what P1 / P2 / tiers mean ---------- */
+.tier { display: inline-grid; place-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700;
+        background: var(--violet-soft); color: var(--violet); white-space: nowrap; }
+details.explain { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin: 0 0 12px; }
+.drawer details.explain { margin: 0; }
+details.explain summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; list-style: none;
+                          color: var(--accent-strong); font-weight: 600; font-size: 13.5px; }
+details.explain summary::-webkit-details-marker { display: none; }
+details.explain summary svg { width: 16px; height: 16px; flex: none; }
+details.explain summary::after { content: "▸"; margin-left: auto; color: var(--text-3); }
+details.explain[open] summary::after { content: "▾"; }
+.explain-b { padding: 2px 14px 14px; display: grid; gap: 10px; font-size: 13.5px; }
+.explain-b p { margin: 0; }
+.explain-b h3 { margin: 4px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.explain-grid { display: grid; gap: 8px; }
+.explain-row { display: grid; grid-template-columns: 58px 1fr; gap: 10px; align-items: start; }
+.explain-row > .prio, .explain-row > .tier { justify-self: start; }
+.explain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.explain-list li { display: grid; grid-template-columns: 44px 1fr; gap: 8px; }
+.explain-list b { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+
+/* ---------- a job's plan ---------- */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.step { display: grid; grid-template-columns: 30px 1fr; gap: 12px; position: relative; padding-bottom: 18px; }
+.step:not(:last-child)::before { content: ""; position: absolute; left: 14px; top: 30px; bottom: 2px; width: 2px; background: var(--border); }
+.step-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px;
+          background: var(--accent-soft); color: var(--accent-strong); }
+.step.done .step-n { background: var(--good-soft); color: var(--good-text); }
+.step-n svg { width: 15px; height: 15px; }
+.step-b { min-width: 0; display: grid; gap: 8px; align-content: start; padding-top: 4px; font-size: 13.5px; }
+.step-b p { margin: 0; }
+.step-t { font-weight: 650; font-size: 14.5px; }
+.step.done .step-t { color: var(--good-text); }
+.sub-t { font-weight: 600; font-size: 13px; margin-top: 4px; }
+.working { display: flex; align-items: center; gap: 8px; color: var(--accent-strong); }
+.working .spin { flex: none; }
+.msg { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); overflow: hidden; }
+.msg-h { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.msg-h b { flex: 1; min-width: 0; }
+.msg-t { padding: 10px 12px; white-space: pre-wrap; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.person { display: grid; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.person-h { display: flex; align-items: center; gap: 10px; }
+.person-h a.todo-title { color: var(--text); display: block; }
+ul.checks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+ul.checks li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; }
+ul.checks li svg { width: 15px; height: 15px; margin-top: 2px; }
+ul.checks li.ok svg { color: var(--good-text); }
+ul.checks li.bad svg { color: var(--warn-text); }
+
 /* ---------- connect screen ---------- */
 .connect { min-height: 100vh; display: grid; place-items: center; padding: 24px; grid-column: 1 / -1; }
 .connect-card { width: min(520px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow-lg); padding: 28px; display: grid; gap: 16px; }
