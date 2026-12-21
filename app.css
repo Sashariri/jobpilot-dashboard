@@ -306,6 +306,21 @@ select.select { height: 36px; border-radius: 10px; border: 1px solid var(--borde
 .mail-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 18px 12px; color: var(--text-2); font-size: 12.5px; }
 .mail-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--surface-2); }
 .mail-actions .grow { flex: 1; }
+.personal { margin: 0 18px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+div.personal { padding: 10px 14px; display: grid; gap: 8px; }
+.personal-h { display: flex; align-items: center; gap: 8px; color: var(--accent-strong); font-size: 13.5px; }
+.personal-h svg { width: 16px; height: 16px; flex: none; }
+.personal-h .muted { font-weight: 500; }
+details.personal summary { padding: 10px 14px; cursor: pointer; list-style: none; }
+details.personal summary::-webkit-details-marker { display: none; }
+details.personal summary::after { content: "▸"; margin-left: auto; color: var(--text-3); }
+details.personal[open] summary::after { content: "▾"; }
+.personal-b { padding: 0 14px 14px; display: grid; gap: 10px; font-size: 13.5px; }
+.personal-b p { margin: 0; line-height: 1.5; }
+.personal-line { font-size: 14px; line-height: 1.5; color: var(--text); }
+.personal-in { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; border-radius: 10px; border: 1px solid var(--border-strong);
+               background: var(--surface); color: var(--text); padding: 10px 12px; font: inherit; font-size: 14px; line-height: 1.45; }
+.personal-in:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pending-note { display: flex; align-items: center; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--border); background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; font-weight: 550; }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

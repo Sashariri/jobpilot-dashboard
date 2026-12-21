@@ -493,6 +493,7 @@
       case 'draft.cancelled_duplicate': return { ico: 'ban', cls: '', cat: 'emails', t: `Duplicate email ${e.entity_id} cancelled`, s: `One email per person: kept email ${d.kept}`, link: `#/emails/${e.entity_id}` };
       case 'draft.cancelled': case 'draft.rejected': return { ico: 'ban', cls: '', cat: 'emails', t: `Email ${e.entity_id} ${e.type === 'rejected' ? 'skipped' : 'cancelled'}`, s: d.why || who(e.entity_id), link: D(e.entity_id) ? `#/emails/${e.entity_id}` : null };
       case 'draft.edited': return { ico: 'pen', cls: 'email', cat: 'emails', t: `Email ${e.entity_id} edited`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
+      case 'draft.personal_line': return { ico: 'sparkle', cls: 'email', cat: 'emails', t: d.added ? `Your personal line added to email ${e.entity_id}` : `Personal line removed from email ${e.entity_id}`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
       case 'draft.cv_updated': return { ico: 'file', cls: 'email', cat: 'emails', t: `Email ${e.entity_id} now attaches the new CV`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
       case 'draft.redrafted': return { ico: 'sparkle', cls: 'email', cat: 'emails', t: `Email ${e.entity_id} rewritten with the latest wording`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
       case 'draft.snoozed': return { ico: 'clock', cls: '', cat: 'emails', t: `Email ${e.entity_id} snoozed for ${d.days || 2} days`, s: who(e.entity_id), link: `#/emails/${e.entity_id}` };
@@ -1196,6 +1197,43 @@
         : 'Test mode (DRY RUN): Send emails a copy to YOU, so you can check it. Turn on live sending in Settings when you are happy.' })),
       h('div', { class: 'toolbar' }, seg), list);
   }
+  // Your own first line for this person. You look at their LinkedIn yourself (JobPilot never opens it) and write
+  // one true sentence; the cloud puts it first in the email and the email waits for your OK again.
+  function personalBox(x, c) {
+    if (!c || x.kind !== 'initial' || !(x.status === 'PENDING' || x.status === 'DRAFT')) return null;
+    const first = (c.name || 'them').split(' ')[0];
+    const key = `p${x.id}`;
+    S.typed = S.typed || {};
+    const send = (text) => command(x.issue, `/personal ${text}`, { pendingKey: `d${x.id}`, label: text === 'off' ? 'Remove personal line' : 'Personal line' });
+    const look = safeUrl(c.find) ? extLink(c.find, h('span', null, icon('ext'), ` Open ${first}’s LinkedIn`), 'btn sm') : null;
+    if (c.personal) {
+      return h('div', { class: 'personal' },
+        h('div', { class: 'personal-h' }, icon('sparkle'), h('b', { text: 'Your personal line' })),
+        h('div', { class: 'personal-line', text: `“${c.personal}”` }),
+        h('div', { class: 'links' }, look,
+          h('button', { class: 'btn sm ghost', disabled: !x.issue || null, onclick: async () => {
+            if (await confirmBox({ title: 'Remove your personal line?', text: 'The email goes back to “I hope you’re doing well.”', ok: 'Remove it' })) send('off');
+          } }, icon('x'), 'Remove')));
+    }
+    const ta = h('textarea', { class: 'personal-in', rows: 2, maxlength: 300, placeholder: `e.g. I really enjoyed your recent post on how ${c.company || 'your team'} builds its brand.`,
+      'aria-label': `Your personal first line for ${first}`, value: S.typed[key] || '', oninput: (ev) => { S.typed[key] = ev.target.value; } });
+    S.openBox = S.openBox || {};
+    return h('details', { class: 'personal', open: (S.typed[key] || S.openBox[key]) ? true : null, ontoggle: (ev) => { S.openBox[key] = ev.currentTarget.open; } },
+      h('summary', { class: 'personal-h' }, icon('sparkle'), h('b', { text: 'Make it personal' }), h('span', { class: 'muted', text: ' · optional, 1 minute' })),
+      h('div', { class: 'personal-b' },
+        h('p', { class: 'muted', text: `Look at ${first}’s LinkedIn (you open it; JobPilot never does). Pick one real thing: a post they wrote, a campaign or launch they led, a talk they gave. Write one warm sentence about it. It replaces “I hope you’re doing well.” as the first line, and the email waits for your OK again.` }),
+        look ? h('div', { class: 'links' }, look) : null,
+        ta,
+        h('div', { class: 'links' },
+          h('button', { class: 'btn sm primary', disabled: !x.issue || null, onclick: () => {
+            const t = (ta.value || '').replace(/\s+/g, ' ').trim();
+            if (t.length < 15) { toast('Write one full sentence (at least a few words).', true); return; }
+            if (/^\/|^(off|remove|none|clear)$/i.test(t)) { toast('Start with your sentence, not a command.', true); return; }
+            delete S.typed[key];
+            send(t);
+          } }, icon('check'), 'Add as first line'))));
+  }
+
   function mailCard(x) {
     const c = C(x.contact_id), j = J(x.job_id), pend = S.pending[`d${x.id}`];
     const body = h('div', { class: 'mail-body', text: x.body });
@@ -1226,6 +1264,7 @@
       longText ? h('div', { style: 'padding:0 18px 10px' }, h('button', { class: 'btn sm ghost', text: 'Show all', onclick: (ev) => { body.classList.toggle('open'); ev.currentTarget.textContent = body.classList.contains('open') ? 'Show less' : 'Show all'; } })) : null,
       x.attachment ? h('div', { style: 'padding:0 18px 12px' }, h('button', { class: 'btn sm', title: 'Open the CV attached to this email', onclick: () => openFile(x.attachment, 'Attached CV') }, icon('file'), h('span', { class: 'fn', text: x.attachment.split('/').pop() }))) : null,
       x.failure ? h('div', { style: 'padding:0 18px 12px' }, h('div', { class: x.status === 'FAILED' ? 'error-box' : 'callout', text: x.failure })) : null,
+      pend ? null : personalBox(x, c),
       meta,
       pend ? h('div', { class: 'pending-note' }, h('span', { class: 'spin' }), `${pend.label}: sent to the cloud ${ago(new Date(pend.at).toISOString())}. This updates after the run finishes.`) : null,
       actions.length ? h('div', { class: 'mail-actions' }, actions) : null);
