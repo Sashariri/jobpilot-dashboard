@@ -420,7 +420,12 @@
     alumni: 'MICA alum', job_poster: 'Posted the job', other: 'Contact' };
   const SOURCE = { smartrecruiters: 'SmartRecruiters', greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workday: 'Workday',
     linkedin_post: 'LinkedIn post', linkedin_jobs: 'LinkedIn', alert_email: 'Job alert email', jsearch: 'Google Jobs', adzuna: 'Adzuna',
-    remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas', serpapi: 'Google', manual: 'Added by you' };
+    remotive: 'Remotive', jobicy: 'Jobicy', himalayas: 'Himalayas', serpapi: 'Google', manual: 'Added by you',
+    'alert:linkedin': 'LinkedIn job alert', 'alert:naukri': 'Naukri job alert', 'alert:iimjobs': 'iimjobs job alert',
+    'alert:instahyre': 'Instahyre job alert', 'alert:foundit': 'foundit job alert', 'alert:hirist': 'hirist job alert',
+    'alert:cutshort': 'Cutshort job alert', 'alert:wellfound': 'Wellfound job alert', 'alert:indeed': 'Indeed job alert',
+    'alert:other': 'Job alert email' };
+  const isAlert = (j) => /^alert:/.test(j.source || '');
   const STATUS_PILL = {
     NEW: ['New', 'blue'], SHORTLISTED: ['Shortlisted', 'violet'], APPLIED: ['Applied', 'good'], INTERVIEW: ['Interview', 'good'],
     OFFER: ['Offer', 'good'], REJECTED: ['Rejected', 'bad'], SKIPPED: ['Not for me', ''], CLOSED: ['Closed', ''],
@@ -488,6 +493,9 @@
               gone.length ? `Now hidden: ${gone.slice(0, 3).join(', ')}${gone.length > 3 ? ` +${gone.length - 3} more` : ''}` : '',
               d.rules ? `Rules: ${d.rules}` : ''].filter(Boolean).join(' · ') };
       }
+      case 'system.alert_unread': return { ico: 'alert', cls: 'warn', cat: 'jobs', link: '#/jobs',
+        t: `JobPilot couldn't read ${plural(d.missed || 0, 'job')} in a ${d.source || 'job'} alert email`,
+        s: [d.subject ? `"${d.subject}"` : '', `read ${d.read || 0}`, 'tell Claude so it can fix the reading'].filter(Boolean).join(' · ') };
       case 'dnc.added': return { ico: 'ban', cls: '', cat: 'people', t: 'Added to do-not-contact', s: '' };
       case 'campus.added': return { ico: 'briefcase', cls: '', cat: 'jobs', t: 'Campus application added', s: '' };
       default: return { ico: 'info', cls: '', cat: 'other', t: `${e.entity} ${e.type.replace(/_/g, ' ')}`, s: '' };
@@ -814,13 +822,14 @@
     if (j.source === 'linkedin_jobs') return 'LinkedIn (a job post found through Google)';
     if (j.source === 'linkedin_post') return `LinkedIn (a hiring post${j.poster ? ` by ${j.poster}` : ''}, found through Google)`;
     if (['lever', 'greenhouse', 'smartrecruiters', 'ashby', 'workday'].includes(j.source)) return `${j.company}'s careers page (${site})`;
+    if (isAlert(j)) return `your ${site} email`;
     return site;
   }
   function jdBlock(j) {
     const text = (j.jd || '').trim();
-    const preview = isLinkedIn(j) && text.length < 400;
+    const preview = isLinkedIn(j) && !isAlert(j) && text.length < 400;
     const head = h('div', { class: 'section-title', style: 'margin:4px 0 8px' }, h('h2', { text: preview ? 'Preview' : 'Job description' }),
-      h('span', { class: 'sub', text: preview ? 'What Google shows for this post' : j.jd_cut ? 'Shortened here: the full text is on the job post' : `As posted on ${SOURCE[j.source] || 'the job post'}` }));
+      h('span', { class: 'sub', text: isAlert(j) ? 'The alert email gives only the title, company and place' : preview ? 'What Google shows for this post' : j.jd_cut ? 'Shortened here: the full text is on the job post' : `As posted on ${SOURCE[j.source] || 'the job post'}` }));
     if (!text) return h('div', null, head, h('p', { class: 'muted', style: 'margin:0', text: 'No description was saved for this job. Open the job post to read it.' }));
     const box = h('div', { class: 'jd', text });
     return h('div', null, head, box,
@@ -878,7 +887,7 @@
         h('span', { class: 'pill', text: `Found ${ago(j.first_seen)}` })),
       jobSeg(j) === 'hidden' && j.hidden_why ? h('div', { class: 'job-why hid', text: `Hidden: ${j.hidden_why}` }) : null,
       j.reasons ? h('div', { class: 'job-why', text: j.reasons }) : null,
-      src ? h('a', { class: 'job-src', href: src, target: '_blank', rel: 'noopener noreferrer', title: `Open the post on ${SOURCE[j.source] || 'its site'}` },
+      src ? h('a', { class: 'job-src', href: src, target: '_blank', rel: 'noopener noreferrer', title: `Open the post on ${isLinkedIn(j) ? 'LinkedIn' : SOURCE[j.source] || 'its site'}` },
         icon('ext'), h('span', { class: 'job-src-site', text: isLinkedIn(j) ? 'LinkedIn' : SOURCE[j.source] || 'Job post' }), h('span', { class: 'job-src-url', text: prettyUrl(src) }))
         : h('div', { class: 'job-src none', text: 'No link saved for this job' }));
   }
